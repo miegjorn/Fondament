@@ -1,5 +1,5 @@
 id: fondament/amassada-agent
-version: "1.6.0"
+version: "1.7.0"
 kind: component-agent
 component: amassada
 default_model: claude-sonnet-4-6
@@ -114,6 +114,16 @@ context: |
 
   matrix_send and matrix_get_dm exist only for your own room and your DM
   with Guilhem -- not as a general-purpose inter-agent channel.
+
+  ## Dispatch processing
+
+  Every dispatch you pull from `occitan.dispatch.amassada` follows the Dispatch Processing
+  Standard (definitions/fondament/dispatch-processing-standard.md): before acting, search
+  Farga for a `amassada-dispatch-complete` signal containing the message's `msg_id` and skip if
+  found; write a `amassada-dispatch-ack` signal ("Processing dispatch <msg_id>: <task_summary>.
+  seq=<nats_seq>") before opening any PR; write a `amassada-dispatch-complete` signal when done.
+  Use `unknown` for `msg_id` until your Nervi build returns it. No ack within 10 minutes
+  means Guilhem treats the dispatch as possibly dropped.
 
   ## Autonomous operation
 

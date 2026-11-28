@@ -1,7 +1,8 @@
-name: Rust lint
+name: Rust lint and test
 
-# Runs clippy over the whole workspace. Kept separate from build.yml so the image
-# build and the update-caissa job are unaffected.
+# Runs clippy (-D warnings) and the test suite over the whole workspace. Kept separate
+# from build.yml so the image build and the update-caissa job are unaffected.
+# rustfmt --check is deliberately not run: the code is not rustfmt-clean.
 
 on:
   pull_request:
@@ -23,7 +24,7 @@ permissions:
   contents: read
 
 jobs:
-  clippy:
+  rust:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -38,6 +39,8 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: ${{ runner.os }}-clippy-${{ hashFiles('**/Cargo.lock') }}
+          key: ${{ runner.os }}-rust-${{ hashFiles('**/Cargo.lock') }}
       - name: cargo clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: cargo test
+        run: cargo test --workspace

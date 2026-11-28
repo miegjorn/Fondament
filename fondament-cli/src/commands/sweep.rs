@@ -52,7 +52,7 @@ async fn run_tree(defs: &std::path::Path, path_filter: Option<&str>, opts: &Opts
     let tree = fondament_core::tree::DefinitionTree::load(defs)?;
     let selected = tree
         .all()
-        .filter(|def| path_filter.map_or(true, |f| def.id.starts_with(f)));
+        .filter(|def| path_filter.is_none_or(|f| def.id.starts_with(f)));
     let summary_opts = if opts.full { SummaryOptions::full() } else { SummaryOptions::truncated() };
     let summary = build_tree_summary(selected, &summary_opts);
 

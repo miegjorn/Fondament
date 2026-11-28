@@ -7,8 +7,12 @@
 # This role keeps only the engineering-judgement half.
 #
 # Zero tools by construction (same precedent as fondament/axiom-evaluator). Seat attitude
-# comes from a stance, not from a separate role: `fondament/discussion-engineer+builder`,
-# `fondament/discussion-engineer+adversarial`.
+# is meant to come from a stance, not from a separate role:
+# `fondament/discussion-engineer+builder`, `fondament/discussion-engineer+adversarial`.
+# Fondament resolves those addresses. Amassada canvases cannot use the `+stance` suffix in
+# `domain:` yet (it looks the definition up by exact id), so until Amassada parses
+# composition addresses a canvas references the bare id and the seat's attitude comes from
+# its `persona:`.
 id: fondament/discussion-engineer
 version: "1.0.0"
 kind: role

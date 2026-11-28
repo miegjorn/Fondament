@@ -35,7 +35,7 @@ impl Fondament {
     pub fn watch(self) -> Result<WatchedFondament> {
         let handle = watch(&self.definitions_path, Arc::clone(&self.tree))
             .map_err(|e| crate::error::FondamentError::Io(
-                std::io::Error::new(std::io::ErrorKind::Other, e.to_string())
+                std::io::Error::other(e.to_string())
             ))?;
         Ok(WatchedFondament { fondament: self, handle })
     }

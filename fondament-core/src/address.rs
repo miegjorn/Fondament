@@ -57,18 +57,18 @@ impl FromStr for CompositionAddress {
             }
         }
 
-        if path.starts_with("fondament/") || stance.is_none() {
-            Ok(CompositionAddress::Role {
+        match stance {
+            Some(stance) if !path.starts_with("fondament/") => {
+                let (project, facet) = path.split_once('/')
+                    .map(|(p, f)| (p.to_string(), Some(f.to_string())))
+                    .unwrap_or((path.to_string(), None));
+                Ok(CompositionAddress::Composed { project, facet, modifiers, stance })
+            }
+            stance => Ok(CompositionAddress::Role {
                 role: path.to_string(),
                 modifiers,
                 stance_override: stance,
-            })
-        } else {
-            let stance = stance.unwrap();
-            let (project, facet) = path.split_once('/')
-                .map(|(p, f)| (p.to_string(), Some(f.to_string())))
-                .unwrap_or((path.to_string(), None));
-            Ok(CompositionAddress::Composed { project, facet, modifiers, stance })
+            }),
         }
     }
 }

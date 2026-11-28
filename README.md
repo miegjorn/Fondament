@@ -652,7 +652,7 @@ until intake output lands.
 
 ### Sweep Lint (`lint::sweep`)
 
-LLM-assisted semantic analysis intended to run on a schedule. `lint::sweep::run_sweep(tree_summary)` calls the Anthropic Messages API (`claude-opus-5-5` by default, JSON-schema structured output) and returns `Result<SweepReport, SweepError>`; see below. A separate, independently implemented `fondament sweep` CLI command (`fondament-cli/src/commands/sweep.rs`) exists and is functional today — it calls the Anthropic API directly (per-definition, not via `run_sweep`/`SweepReport`) to assess whether each definition's `context` matches its declared `kind`/`id`. See [`fondament sweep`](#fondament-sweep-path) below. The two are not yet unified: the CLI command does not call `run_sweep`. The sweep checks for:
+LLM-assisted semantic analysis intended to run on a schedule. `lint::sweep::run_sweep(tree_summary)` calls the Anthropic Messages API (`claude-opus-5-5` by default, JSON-schema structured output) and returns `Result<SweepReport, SweepError>`; see below. The `fondament sweep` CLI exposes it as `--tree` / `--deep` (see [`fondament sweep`](#fondament-sweep-path) below); the default `fondament sweep` remains a separate per-definition check that asks, one definition at a time, whether its `context` matches its declared `kind`/`id`. The tree-wide sweep checks for:
 
 - Conflicting goals between roles at the same layer
 - Strategy conflicts (two roles pursuing incompatible approaches)
@@ -685,7 +685,7 @@ pub struct ConvergenceOpportunity {
 }
 ```
 
-`run_sweep` reads `ANTHROPIC_API_KEY` (required; `SweepError::MissingApiKey` otherwise). Optional: `FONDAMENT_SWEEP_MODEL` overrides the model, `ANTHROPIC_BASE_URL` the endpoint. It retries 429 and 5xx responses and timeouts with exponential backoff (honouring `retry-after`), up to 4 attempts; 401/403 fail immediately as `SweepError::Auth`. Refusals, truncated output, empty responses and unparseable JSON are distinct `SweepError` variants. It is not yet wired to the `fondament sweep` CLI command — see above.
+`run_sweep` reads `ANTHROPIC_API_KEY` (required; `SweepError::MissingApiKey` otherwise). Optional: `FONDAMENT_SWEEP_MODEL` overrides the model, `ANTHROPIC_BASE_URL` the endpoint. It retries 429 and 5xx responses and timeouts with exponential backoff (honouring `retry-after`), up to 4 attempts; 401/403 fail immediately as `SweepError::Auth`. Refusals, truncated output, empty responses and unparseable JSON are distinct `SweepError` variants. The CLI builds its `tree_summary` with `lint::summary::build_tree_summary` (sorted by id; per definition: id, kind, version, component, model, `extends`, tool ids, and the first 600 characters of `context`; ~120 KB cap, `--full` raises it to whole contexts and ~600 KB). Definitions that do not fit the cap are omitted and the summary says so.
 
 ---
 
@@ -773,7 +773,41 @@ Output:
 ✗ roles/bad — context describes a database role, not a security role
 ```
 
-Exits non-zero if any definition is verdict `invalid`. Note this is distinct from the `lint::sweep` library stub described in [Sweep Lint](#sweep-lint-lintsweep) above — the two are not yet unified.
+Exits non-zero if any definition is verdict `invalid`.
+
+#### Tree-wide modes (`--tree`, `--deep`)
+
+The per-definition check cannot see conflicts *between* definitions. `--tree` and `--deep` run [`lint::sweep::run_sweep`](#sweep-lint-lintsweep) over the whole tree in a single Anthropic API call (`claude-opus-5-5` by default):
+
+```
+fondament sweep --tree                       # tree-wide report only
+fondament sweep --deep                       # per-definition check, then the tree-wide report
+fondament sweep --tree roles/ --full         # only ids under roles/, whole contexts
+fondament sweep --tree --json                # report as JSON on stdout
+fondament sweep --tree --fail-on high        # exit 1 if any conflict is high severity
+```
+
+| Flag | Applies to | Meaning |
+|---|---|---|
+| `--tree` | | Tree-wide report only. Conflicts with `--deep`. |
+| `--deep` | | Per-definition verdicts first, then the tree-wide report. |
+| `--full` | `--tree`, `--deep` | Send whole definition contexts instead of the first 600 characters (more tokens). |
+| `--json` | `--tree` | Print the report as JSON; nothing else is written to stdout. |
+| `--fail-on high` | `--tree`, `--deep` | Exit 1 when the report contains a `high` severity conflict. Without it, findings never change the exit code. |
+
+Output:
+
+```
+Tree-wide sweep: 1 conflict(s), 1 convergence opportunity(ies)
+✗ [high] c1 (access_control) — role grants what org policy forbids
+    layers: org, role
+    resolution: requires_human
+~ v1 — two disciplines overlap → extract a shared one
+```
+
+The tree-wide report is advisory and non-deterministic, so it is not meant to gate merges; run it on demand or on a schedule. Each run makes one API call (plus retries) on top of the per-definition calls when `--deep`.
+
+Exit codes: `0` success (including findings), `1` failure (API error, refusal, truncated or unparseable response, `--fail-on` tripped, `invalid` verdict), `2` the tree-wide modes were requested without `ANTHROPIC_API_KEY` (no request is made; `XAI_API_KEY` does not substitute for it here). `FONDAMENT_SWEEP_MODEL` overrides the tree-wide model. `ANTHROPIC_BASE_URL` redirects both the tree-wide call and the per-definition check, which is how the CLI tests run against a local mock.
 
 ### `fondament graph`
 
@@ -1033,4 +1067,3 @@ SWE-Agent for story-execution analogue, Cordum for Gardian's governance scope).
 - Automated conflict resolution (human-in-the-loop only via sweep surfacing to OrgAgent)
 - Definition versioning beyond git history
 - Non-YAML definition formats
-- Unification of the `fondament sweep` CLI command with the structured `lint::sweep::SweepReport` model (conflict/convergence detection across roles, initiatives, and projects) — the CLI command works today but only performs a simpler per-definition context-matches-kind check, and does not call `lint::sweep::run_sweep`

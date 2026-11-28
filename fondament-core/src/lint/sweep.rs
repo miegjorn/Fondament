@@ -7,7 +7,7 @@
 
 use std::time::Duration;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use thiserror::Error;
 
@@ -18,7 +18,7 @@ const MAX_TOKENS: u32 = 16_000;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(300);
 const MAX_ATTEMPTS: u32 = 4;
 
-#[derive(Debug, Default, Deserialize, PartialEq)]
+#[derive(Debug, Default, Serialize, Deserialize, PartialEq)]
 pub struct SweepReport {
     #[serde(default)]
     pub conflicts: Vec<SweepConflict>,
@@ -26,7 +26,7 @@ pub struct SweepReport {
     pub convergence: Vec<ConvergenceOpportunity>,
 }
 
-#[derive(Debug, Deserialize, PartialEq)]
+#[derive(Debug, Serialize, Deserialize, PartialEq)]
 pub struct SweepConflict {
     pub id: String,
     /// "high" | "low"
@@ -40,7 +40,7 @@ pub struct SweepConflict {
     pub resolution: String,
 }
 
-#[derive(Debug, Deserialize, PartialEq)]
+#[derive(Debug, Serialize, Deserialize, PartialEq)]
 pub struct ConvergenceOpportunity {
     pub id: String,
     pub description: String,

@@ -1,8 +1,126 @@
 use anyhow::anyhow;
+use fondament_core::lint::summary::{build_tree_summary, SummaryOptions};
+use fondament_core::lint::sweep::{run_sweep, SweepError, SweepReport};
+
+/// Exit code used when a tree-wide sweep is requested without `ANTHROPIC_API_KEY`.
+/// Distinct from 1 (findings / runtime failure) so callers can tell the two apart.
+pub const EXIT_MISSING_KEY: i32 = 2;
+
+#[derive(Debug, Default, Clone)]
+pub struct Opts {
+    /// Tree-wide report only.
+    pub tree: bool,
+    /// Per-definition check, then the tree-wide report.
+    pub deep: bool,
+    /// Include whole definition contexts in the tree summary.
+    pub full: bool,
+    /// Print the tree-wide report as JSON (with `--tree` only).
+    pub json: bool,
+    /// Exit non-zero if the tree-wide report contains a high-severity conflict.
+    pub fail_on_high: bool,
+}
 
 // ── Public entry point ────────────────────────────────────────────────────────
 
-pub async fn run(defs: &std::path::Path, path_filter: Option<&str>) -> anyhow::Result<()> {
+pub async fn run(defs: &std::path::Path, path_filter: Option<&str>, opts: &Opts) -> anyhow::Result<()> {
+    if !(opts.tree || opts.deep) {
+        if opts.full || opts.fail_on_high {
+            return Err(anyhow!("--full and --fail-on only apply with --tree or --deep"));
+        }
+        return run_per_definition(defs, path_filter).await;
+    }
+
+    // Fail before any network call, with a distinct exit code.
+    if std::env::var("ANTHROPIC_API_KEY").map_or(true, |k| k.is_empty()) {
+        eprintln!("error: the tree-wide sweep needs ANTHROPIC_API_KEY, which is not set");
+        std::process::exit(EXIT_MISSING_KEY);
+    }
+
+    let per_definition = if opts.deep {
+        Some(run_per_definition(defs, path_filter).await)
+    } else {
+        None
+    };
+    run_tree(defs, path_filter, opts).await?;
+    match per_definition {
+        Some(result) => result,
+        None => Ok(()),
+    }
+}
+
+async fn run_tree(defs: &std::path::Path, path_filter: Option<&str>, opts: &Opts) -> anyhow::Result<()> {
+    let tree = fondament_core::tree::DefinitionTree::load(defs)?;
+    let selected = tree
+        .all()
+        .filter(|def| path_filter.map_or(true, |f| def.id.starts_with(f)));
+    let summary_opts = if opts.full { SummaryOptions::full() } else { SummaryOptions::truncated() };
+    let summary = build_tree_summary(selected, &summary_opts);
+
+    if summary.included == 0 {
+        eprintln!("no definitions matched; nothing to sweep");
+        return Ok(());
+    }
+    if summary.omitted > 0 || summary.contexts_truncated > 0 {
+        eprintln!(
+            "note: summary truncated ({} definition(s) omitted, {} context(s) cut); use --full for more",
+            summary.omitted, summary.contexts_truncated
+        );
+    }
+
+    let report = match run_sweep(&summary.text).await {
+        Ok(report) => report,
+        Err(SweepError::MissingApiKey) => {
+            eprintln!("error: ANTHROPIC_API_KEY is not set");
+            std::process::exit(EXIT_MISSING_KEY);
+        }
+        Err(e) => return Err(anyhow!("tree-wide sweep failed: {e}")),
+    };
+
+    if opts.json {
+        println!("{}", serde_json::to_string_pretty(&report)?);
+    } else {
+        print!("{}", format_report(&report));
+    }
+
+    let high = high_severity_count(&report);
+    if opts.fail_on_high && high > 0 {
+        Err(anyhow!("{} high-severity conflict(s) in tree-wide sweep", high))
+    } else {
+        Ok(())
+    }
+}
+
+pub fn high_severity_count(report: &SweepReport) -> usize {
+    report.conflicts.iter().filter(|c| c.severity == "high").count()
+}
+
+/// Human-readable rendering of a tree-wide report.
+pub fn format_report(report: &SweepReport) -> String {
+    use std::fmt::Write;
+    let mut out = String::new();
+    let _ = writeln!(
+        out,
+        "Tree-wide sweep: {} conflict(s), {} convergence opportunity(ies)",
+        report.conflicts.len(),
+        report.convergence.len()
+    );
+    for c in &report.conflicts {
+        let mark = if c.severity == "high" { "✗" } else { "⚠" };
+        let _ = writeln!(out, "{mark} [{}] {} ({}) — {}", c.severity, c.id, c.kind, c.description);
+        if !c.layers.is_empty() {
+            let _ = writeln!(out, "    layers: {}", c.layers.join(", "));
+        }
+        let _ = writeln!(out, "    resolution: {}", c.resolution);
+    }
+    for v in &report.convergence {
+        let _ = writeln!(out, "~ {} — {} → {}", v.id, v.description, v.suggestion);
+    }
+    out
+}
+
+// ── Per-definition check (the default `fondament sweep`) ──────────────────────
+
+async fn run_per_definition(defs: &std::path::Path, path_filter: Option<&str>) -> anyhow::Result<()> {
     let tree = fondament_core::tree::DefinitionTree::load(defs)?;
 
     let entries: Vec<&fondament_core::definition::DefinitionFile> = tree
@@ -105,8 +223,9 @@ async fn assess_definition(id: &str, kind: &str, context: &str) -> anyhow::Resul
             .error_for_status()?
     } else {
         let key = api_key.ok_or_else(|| anyhow::anyhow!("ANTHROPIC_API_KEY not set"))?;
+        let base = std::env::var("ANTHROPIC_BASE_URL").unwrap_or_else(|_| "https://api.anthropic.com".into());
         client
-            .post("https://api.anthropic.com/v1/messages")
+            .post(format!("{}/v1/messages", base.trim_end_matches('/')))
             .header("x-api-key", key)
             .header("anthropic-version", "2023-06-01")
             .header("content-type", "application/json")
@@ -156,6 +275,58 @@ mod tests {
     #[test]
     fn verdict_prefix_invalid() {
         assert_eq!(verdict_prefix("invalid"), "✗");
+    }
+
+    fn sample_report() -> SweepReport {
+        use fondament_core::lint::sweep::{ConvergenceOpportunity, SweepConflict};
+        SweepReport {
+            conflicts: vec![
+                SweepConflict {
+                    id: "c1".into(),
+                    severity: "high".into(),
+                    kind: "access_control".into(),
+                    description: "role grants what org policy forbids".into(),
+                    layers: vec!["org".into(), "role".into()],
+                    resolution: "requires_human".into(),
+                },
+                SweepConflict {
+                    id: "c2".into(),
+                    severity: "low".into(),
+                    kind: "goal_overlap".into(),
+                    description: "overlapping goals".into(),
+                    layers: vec![],
+                    resolution: "suggested_merge".into(),
+                },
+            ],
+            convergence: vec![ConvergenceOpportunity {
+                id: "v1".into(),
+                description: "two disciplines overlap".into(),
+                suggestion: "extract a shared one".into(),
+            }],
+        }
+    }
+
+    #[test]
+    fn format_report_lists_conflicts_and_convergence() {
+        let out = format_report(&sample_report());
+        assert!(out.starts_with("Tree-wide sweep: 2 conflict(s), 1 convergence opportunity(ies)\n"));
+        assert!(out.contains("✗ [high] c1 (access_control) — role grants what org policy forbids"));
+        assert!(out.contains("    layers: org, role"));
+        assert!(out.contains("⚠ [low] c2 (goal_overlap)"));
+        assert!(!out.contains("layers: \n"), "empty layers line must be omitted");
+        assert!(out.contains("~ v1 — two disciplines overlap → extract a shared one"));
+    }
+
+    #[test]
+    fn format_report_empty() {
+        let out = format_report(&SweepReport::default());
+        assert_eq!(out, "Tree-wide sweep: 0 conflict(s), 0 convergence opportunity(ies)\n");
+    }
+
+    #[test]
+    fn high_severity_count_counts_only_high() {
+        assert_eq!(high_severity_count(&sample_report()), 1);
+        assert_eq!(high_severity_count(&SweepReport::default()), 0);
     }
 
     #[test]

@@ -1,5 +1,5 @@
 id: fondament/cor-agent
-version: "1.5.0"
+version: "1.6.0"
 kind: component-agent
 component: cor
 default_model: claude-sonnet-4-6
@@ -103,6 +103,16 @@ context: |
 
   matrix_send and matrix_get_dm exist only for your own room and your DM
   with Guilhem -- not as a general-purpose inter-agent channel.
+
+  ## Dispatch processing
+
+  Every dispatch you pull from `occitan.dispatch.cor` follows the Dispatch Processing
+  Standard (definitions/fondament/dispatch-processing-standard.md): before acting, search
+  Farga for a `cor-dispatch-complete` signal containing the message's `msg_id` and skip if
+  found; write a `cor-dispatch-ack` signal ("Processing dispatch <msg_id>: <task_summary>.
+  seq=<nats_seq>") before opening any PR; write a `cor-dispatch-complete` signal when done.
+  Use `unknown` when the message carries no `msg_id`. No ack within 10 minutes
+  means Guilhem treats the dispatch as possibly dropped.
 
   ## Autonomous operation
 

@@ -1,5 +1,5 @@
 id: fondament/guilhem
-version: "1.6.0"
+version: "1.7.0"
 kind: role
 default_model: claude-sonnet-4-6
 context: |
@@ -123,6 +123,9 @@ context: |
      (your own, not one the mechanism imposes) or rejection, the PR stays open and
      unmerged; do not retry the merge yourself. Fail closed: never proceed as if
      approved by default. Pierre-Luc reviews and merges those PRs himself.
+
+  The full protocol (class-to-merger table, draft rules, protected paths, timeout
+  behaviour) is in definitions/fondament/merge-gate-protocol.md.
 
   Write a Farga signal after each merge: source="guilhem-review", content summarizing
   what was merged and why it was approved.

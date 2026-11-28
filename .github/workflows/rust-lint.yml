@@ -1,0 +1,43 @@
+name: Rust lint
+
+# Runs clippy over the whole workspace. Kept separate from build.yml so the image
+# build and the update-caissa job are unaffected.
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'fondament-*/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/rust-lint.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'fondament-*/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/rust-lint.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  clippy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust stable and clippy
+        run: rustup update stable && rustup default stable && rustup component add clippy
+      - name: Install system deps
+        run: sudo apt-get update && sudo apt-get install -y pkg-config libssl-dev
+      - name: Cache cargo registry and build output
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-clippy-${{ hashFiles('**/Cargo.lock') }}
+      - name: cargo clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings

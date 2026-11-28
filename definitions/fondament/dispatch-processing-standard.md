@@ -32,12 +32,16 @@ component name (for example `nervi`).
 | `<component>-dispatch-ack` | On begin, before any PR is opened | `Processing dispatch <msg_id>: <task_summary>. seq=<nats_seq>` |
 | `<component>-dispatch-complete` | After acting | `<msg_id> -> PR #<n> opened` or `<msg_id> -> issue #<n> closed` |
 
-`<msg_id>` is the message id Nervi returns with each message from `nervi_subscribe`
-(added in Nervi #30). `<nats_seq>` is the JetStream stream sequence of the message.
-`<task_summary>` is one line.
+`<msg_id>` is the NATS deduplication key (`Nats-Msg-Id` header) the dispatcher set when it
+published the dispatch via `nervi_publish(..., msg_id=...)`, by convention
+`dispatch-<component>-<issue>-<date>` (ADR-N-002). `nervi_subscribe` returns it on each
+message as `msg_id`, or `null` when the publisher set none. `<nats_seq>` is the JetStream
+stream sequence of the message. `<task_summary>` is one line.
 
-Until the agent's Nervi build returns `msg_id`, write `unknown` in its place. The `seq=`
-part of the ack still identifies the message, so the signal remains useful.
+When `msg_id` is `null`, write `unknown` in its place. The `seq=` part of the ack still
+identifies the message, so the signal remains useful.
+
+---
 
 ## Procedure
 
@@ -46,7 +50,7 @@ For every message pulled from `occitan.dispatch.<component>`:
 1. **Pre-check.** Search Farga for a `<component>-dispatch-complete` signal whose content
    contains this message's `msg_id`. If one exists, log "already completed, skipping",
    ack the NATS message, and do not act.
-   - When `msg_id` is `unknown` the check cannot match on it. Do not skip on a guess:
+   - When `msg_id` is `null`/`unknown` the check cannot match on it. Do not skip on a guess:
      treat the dispatch as new unless an open PR or closed issue already satisfies the
      task as written, and say so in the ack summary.
 2. **Ack on begin.** Write the `<component>-dispatch-ack` signal *before* opening any PR

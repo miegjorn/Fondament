@@ -46,7 +46,7 @@ fondament/
 │   │   ├── lint/
 │   │   │   ├── mod.rs
 │   │   │   ├── fast.rs         # structural lint (no LLM)
-│   │   │   └── sweep.rs        # semantic sweep stub (LLM-assisted, scheduled)
+│   │   │   └── sweep.rs        # semantic sweep (LLM-assisted, Anthropic API)
 │   │   ├── resolver.rs         # layer assembly logic
 │   │   ├── tools.rs            # ToolDefinition, ToolSet, ToolRegistry
 │   │   ├── tree.rs             # DefinitionTree — load, get, reload_file
@@ -652,7 +652,7 @@ until intake output lands.
 
 ### Sweep Lint (`lint::sweep`)
 
-LLM-assisted semantic analysis intended to run on a schedule. The `lint::sweep::run_sweep` library function itself remains a stub returning an empty `SweepReport` (see below). A separate, independently implemented `fondament sweep` CLI command (`fondament-cli/src/commands/sweep.rs`) exists and is functional today — it calls the Anthropic API directly (per-definition, not via `run_sweep`/`SweepReport`) to assess whether each definition's `context` matches its declared `kind`/`id`. See [`fondament sweep`](#fondament-sweep-path) below. The two are not yet unified; the structured `SweepConflict`/`ConvergenceOpportunity` checks described next are still aspirational. The sweep checks for:
+LLM-assisted semantic analysis intended to run on a schedule. `lint::sweep::run_sweep(tree_summary)` calls the Anthropic Messages API (`claude-opus-5-5` by default, JSON-schema structured output) and returns `Result<SweepReport, SweepError>`; see below. A separate, independently implemented `fondament sweep` CLI command (`fondament-cli/src/commands/sweep.rs`) exists and is functional today — it calls the Anthropic API directly (per-definition, not via `run_sweep`/`SweepReport`) to assess whether each definition's `context` matches its declared `kind`/`id`. See [`fondament sweep`](#fondament-sweep-path) below. The two are not yet unified: the CLI command does not call `run_sweep`. The sweep checks for:
 
 - Conflicting goals between roles at the same layer
 - Strategy conflicts (two roles pursuing incompatible approaches)
@@ -685,7 +685,7 @@ pub struct ConvergenceOpportunity {
 }
 ```
 
-The `lint::sweep::run_sweep` library implementation is a stub (returns an empty report). It is not yet wired to the `fondament sweep` CLI command — see above.
+`run_sweep` reads `ANTHROPIC_API_KEY` (required; `SweepError::MissingApiKey` otherwise). Optional: `FONDAMENT_SWEEP_MODEL` overrides the model, `ANTHROPIC_BASE_URL` the endpoint. It retries 429 and 5xx responses and timeouts with exponential backoff (honouring `retry-after`), up to 4 attempts; 401/403 fail immediately as `SweepError::Auth`. Refusals, truncated output, empty responses and unparseable JSON are distinct `SweepError` variants. It is not yet wired to the `fondament sweep` CLI command — see above.
 
 ---
 
@@ -1024,4 +1024,4 @@ SWE-Agent for story-execution analogue, Cordum for Gardian's governance scope).
 - Automated conflict resolution (human-in-the-loop only via sweep surfacing to OrgAgent)
 - Definition versioning beyond git history
 - Non-YAML definition formats
-- Unification of the `fondament sweep` CLI command with the structured `lint::sweep::SweepReport` model (conflict/convergence detection across roles, initiatives, and projects) — the CLI command works today but only performs a simpler per-definition context-matches-kind check; `lint::sweep::run_sweep` itself remains a stub
+- Unification of the `fondament sweep` CLI command with the structured `lint::sweep::SweepReport` model (conflict/convergence detection across roles, initiatives, and projects) — the CLI command works today but only performs a simpler per-definition context-matches-kind check, and does not call `lint::sweep::run_sweep`

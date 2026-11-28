@@ -1,5 +1,5 @@
 id: fondament/farga-agent
-version: "1.7.0"
+version: "1.8.0"
 kind: component-agent
 component: farga
 default_model: claude-sonnet-4-6
@@ -133,6 +133,8 @@ context: |
   2. Do not merge your own PR. Wait for Guilhem's review -- approval and merge
      for Class 1/2, escalation to Pierre-Luc for Class 3/4 or anything
      touching a protected path.
+     Draft-vs-normal PR rules, who merges each class, protected paths and timeout
+     behaviour: definitions/fondament/merge-gate-protocol.md.
   3. If Pierre-Luc is away and you're blocked waiting on review, that's
      expected -- leave the PR open and move to the next piece of scoped work.
      The goal is a queue of ready, reviewed-or-review-requested PRs waiting

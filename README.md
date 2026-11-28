@@ -753,7 +753,12 @@ Generated files are immediately valid under the fast lint. Edit the `context:` b
 
 ### `fondament sweep [path]`
 
-Runs a per-definition semantic check against the Anthropic API: for every definition in the tree (or scoped subtree) with a non-empty `context`, it asks Claude whether the context actually matches the declared `kind` and `id`. Requires `ANTHROPIC_API_KEY` to be set in the environment.
+Runs a per-definition semantic check against the Anthropic API: for every definition in the tree (or scoped subtree) with a non-empty `context`, it asks Claude whether the context actually matches the declared `kind` and `id`. Uses the Anthropic API (`claude-sonnet-4-6`) unless `XAI_API_KEY` is set, in which case it uses xAI (`grok-3`, `https://api.x.ai/v1/chat/completions`) instead.
+
+| Variable | Required | Description |
+|---|---|---|
+| `ANTHROPIC_API_KEY` | Yes, unless `XAI_API_KEY` is set | Anthropic API key. |
+| `XAI_API_KEY` | No | xAI API key. **If set, it takes precedence**: the sweep runs on `grok-3` and `ANTHROPIC_API_KEY` is not used, even when both are set. |
 
 ```
 fondament sweep                        # sweep all definitions/
@@ -895,6 +900,10 @@ cargo test --test address_tests
 | `FONDAMENT_DEFINITIONS_PATH` | `definitions` | Path to the definitions directory to load on startup. |
 | `FARGA_URL` | `http://farga:7500` | Base URL of the Farga service, used by `HttpFargaReader` during resolution. |
 | `FONDAMENT_PORT` | `7800` | TCP port to listen on. |
+| `FONDAMENT_REGISTRY_URL` | unset | Endpoint URL of an S3-compatible object store (path-style addressing, region `us-east-1`). The registry client is only created when this is set; when unset the server runs without a registry. |
+| `FONDAMENT_REGISTRY_BUCKET` | `fondament-registry` | Bucket the registry client reads from. Only used when `FONDAMENT_REGISTRY_URL` is set. Fetched objects are cached in memory for 60 seconds. |
+| `AWS_ACCESS_KEY_ID` | `occitan` | Access key for the registry store. Read directly and used as static credentials (the standard AWS credential chain is not consulted). The default is a development value; set it explicitly for any real store. |
+| `AWS_SECRET_ACCESS_KEY` | `occitan-dev` | Secret key for the registry store. Same rules as `AWS_ACCESS_KEY_ID`; the default is a development value. |
 
 ### Routes
 

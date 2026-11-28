@@ -22,7 +22,7 @@ impl DefinitionTree {
             let path = entry.path();
             if path.is_dir() {
                 self.load_dir(&path)?;
-            } else if path.extension().map_or(false, |e| e == "yaml") {
+            } else if path.extension().is_some_and(|e| e == "yaml") {
                 let content = std::fs::read_to_string(&path)?;
                 validate_tool_schema(&content, &path)?;
                 let def: DefinitionFile = serde_yaml::from_str(&content)?;

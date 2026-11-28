@@ -16,7 +16,7 @@ pub fn watch(
     let mut watcher = notify::recommended_watcher(move |res: NotifyResult<Event>| {
         if let Ok(event) = res {
             for path in event.paths {
-                if path.extension().map_or(false, |e| e == "yaml") {
+                if path.extension().is_some_and(|e| e == "yaml") {
                     let mut t = tree.write().unwrap();
                     match t.reload_file(&path) {
                         Ok(_) => {

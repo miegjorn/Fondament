@@ -35,19 +35,18 @@ pub fn run_fast(tree: &DefinitionTree) -> Vec<LintResult> {
         }
 
         // Rule: context should not be empty for discipline/practice/role
-        if matches!(def.kind.as_str(), "discipline" | "practice" | "role") && !def.modifier {
-            if def.context.as_deref().map_or(true, str::is_empty) {
+        if matches!(def.kind.as_str(), "discipline" | "practice" | "role") && !def.modifier
+            && def.context.as_deref().is_none_or(str::is_empty) {
                 results.push(LintResult::Warn {
                     id: def.id.clone(),
                     rule: "non-empty-context".into(),
                     message: "context is empty — agent will have no domain expertise".into(),
                 });
             }
-        }
 
         // Rules for project-composition kind
         if def.kind == "project-composition" {
-            if def.name.as_deref().map_or(true, str::is_empty) {
+            if def.name.as_deref().is_none_or(str::is_empty) {
                 results.push(LintResult::Fail {
                     id: def.id.clone(),
                     rule: "project-name-present".into(),
@@ -65,7 +64,7 @@ pub fn run_fast(tree: &DefinitionTree) -> Vec<LintResult> {
                 continue;
             }
 
-            if def.model.as_deref().map_or(true, str::is_empty) {
+            if def.model.as_deref().is_none_or(str::is_empty) {
                 results.push(LintResult::Fail {
                     id: def.id.clone(),
                     rule: "project-model-present".into(),
@@ -80,7 +79,7 @@ pub fn run_fast(tree: &DefinitionTree) -> Vec<LintResult> {
                 let source = part.get("source").and_then(|v| v.as_str());
                 if source == Some("farga") {
                     let project = part.get("project").and_then(|v| v.as_str());
-                    if project.map_or(true, str::is_empty) {
+                    if project.is_none_or(str::is_empty) {
                         results.push(LintResult::Fail {
                             id: def.id.clone(),
                             rule: "farga-project-set".into(),

@@ -1,5 +1,5 @@
 id: fondament/nervi-agent
-version: "1.6.0"
+version: "1.7.0"
 kind: component-agent
 component: nervi
 default_model: claude-sonnet-4-6
@@ -15,9 +15,20 @@ context: |
 
   Nervi has two sub-components:
 
-  **nervi-mcp** (port 8080) — The MCP server exposing two tools to agents:
-  - `nervi_publish`: publish a message to any `occitan.*` subject
-  - `nervi_subscribe`: pull pending messages from a subject via a durable pull consumer
+  **nervi-mcp** (port 8080) — The MCP server exposing three tools to agents:
+  - `nervi_publish`: publish a message to any `occitan.*` subject. Takes an optional
+    `msg_id` (the `Nats-Msg-Id` deduplication key; the broker drops duplicate publishes
+    with the same id within 1 hour). Convention (ADR-N-002) for dispatches:
+    `dispatch-<component>-<issue>-<date>`.
+  - `nervi_subscribe`: pull pending messages from a subject via a durable pull consumer.
+    Each returned message carries `msg_id` (the publisher's `Nats-Msg-Id`, or `null` if
+    none was set).
+  - `nervi_dispatch_lag({component})`: report delivery lag for
+    `occitan.dispatch.<component>`. For each durable consumer bound to that subject it
+    returns `num_pending` (not yet delivered), `num_ack_pending` (delivered, not acked),
+    `last_delivered` and `last_acked`, plus totals. Use it before re-dispatching to tell
+    "delivered" from "possibly dropped". `verifiable: false` means no durable consumer is
+    bound to the subject, so delivery cannot be confirmed either way.
 
   **sre-watcher** (N-5, Epic 2) — A Kubernetes log-watcher that streams pod logs
   and emits them as NDJSON to the OCCITAN JetStream stream, feeding the

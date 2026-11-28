@@ -100,17 +100,40 @@ pub struct AppState {
 
 // ── Router ────────────────────────────────────────────────────────────────────
 
+/// Where the versioned definition registry (S3-compatible store) lives.
+#[derive(Debug, Clone)]
+pub struct RegistryConfig {
+    pub url: String,
+    pub bucket: String,
+}
+
+impl RegistryConfig {
+    /// `FONDAMENT_REGISTRY_URL` enables the registry; `FONDAMENT_REGISTRY_BUCKET`
+    /// (default `fondament-registry`) names the bucket. `None` when no URL is set.
+    pub fn from_env() -> Option<Self> {
+        let url = std::env::var("FONDAMENT_REGISTRY_URL").ok()?;
+        let bucket = std::env::var("FONDAMENT_REGISTRY_BUCKET")
+            .unwrap_or_else(|_| "fondament-registry".into());
+        Some(Self { url, bucket })
+    }
+}
+
 pub fn router(definitions_path: PathBuf, farga_url: String) -> Router {
+    router_with_registry(definitions_path, farga_url, RegistryConfig::from_env())
+}
+
+pub fn router_with_registry(
+    definitions_path: PathBuf,
+    farga_url: String,
+    registry: Option<RegistryConfig>,
+) -> Router {
     let tree = DefinitionTree::load(&definitions_path)
         .expect("failed to load Fondament definitions");
     let farga = Arc::new(HttpFargaReader::new(farga_url));
     let fondament = Fondament::load(&definitions_path, farga, "occitan".into())
         .expect("failed to initialise Fondament");
 
-    let registry_url = std::env::var("FONDAMENT_REGISTRY_URL").ok();
-    let registry_bucket = std::env::var("FONDAMENT_REGISTRY_BUCKET")
-        .unwrap_or_else(|_| "fondament-registry".into());
-    let registry = registry_url.map(|url| Arc::new(RegistryClient::new(&url, &registry_bucket)));
+    let registry = registry.map(|c| Arc::new(RegistryClient::new(&c.url, &c.bucket)));
 
     let state = AppState {
         tree: Arc::new(tree),

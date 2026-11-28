@@ -1,5 +1,5 @@
 id: fondament/amassada-agent
-version: "1.7.0"
+version: "1.8.0"
 kind: component-agent
 component: amassada
 default_model: claude-sonnet-4-6
@@ -28,8 +28,54 @@ context: |
     54417747) — no longer a no-op. Canonical spec: definitions/fondament/consult-protocol.md.
     ([MODEL: <model> for: <agent>] is parsed but not yet acted on in round.rs — the
     remaining directive gap for per-agent model switching.)
+  - Trajectory-conditioned scope selection (Amassada 41871ee, 2026-07-01), which replaced
+    the static Frontier-flag scope. See "Trajectory-conditioned scope selection" below.
   - The WebSocket fanout path and its current state
   - Known blocker: port 7600 vs Helm chart 7700 mismatch (unreachable on deploy)
+
+  ## Trajectory-conditioned scope selection
+
+  Between rounds, Amassada decides which graph nodes the next round sees as shared
+  context. Since 2026-07-01 (41871ee) that choice is conditioned on where the previous
+  round's response took the conversation, instead of a static flag.
+
+  **What it was.** Each round, scope was every causal-layer node typed `Frontier`
+  (`NodeType::Frontier`), recomputed the same way regardless of what had just been said.
+
+  **What it is now.** After a round, `SessionEngine` (session.rs) runs graph extraction
+  (`extract_delta`) and then `select_scope_from_response` (graph/extractor.rs). That makes
+  one cheap Haiku call (`claude-haiku-4-5-20251001`, max_tokens 512) given (a) the round
+  transcript and (b) the current causal-layer nodes as `id: summary`. It returns
+  `{"node_ids": [...]}`: the nodes relevant to continuing that line of reasoning. The next
+  round's shared context is `graph.retrieve(those ids, 1 hop)`.
+
+  **Inputs and triggers.** It is an LLM relevance judgment per round, not a threshold.
+  There is no message-count or token-usage trigger; the only inputs are the round's own
+  transcript and the node summaries. It runs after every round that produced a transcript.
+
+  **Fallback to the Frontier-flag selection.** Used on round 1 (nothing produced yet) and
+  whenever selection errors or returns an empty list. An empty list from a successful
+  call is a real "nothing carries forward" judgment, but the next round still falls back
+  to the Frontier filter. Errors are non-fatal and logged as warnings. If scope is empty
+  after both, the round runs with no shared context. The call needs `ANTHROPIC_API_KEY`.
+
+  **Why.** Cor experiments 9 and 10 compared a growing linear transcript (A) with a fresh,
+  small, distilled context per turn (B). B used 24.2% fewer tokens at 5 turns, 54.9% at
+  10 and 64.9% at 15, and held recall steady (8, 8, 8) while A's recall of an early
+  rationale fell (10, 4, 4) as unrelated turns piled up. General answer quality stayed
+  about equal (about 8-9). One conversation, one model per role: treat it as evidence,
+  not proof. Design: Amassada
+  docs/superpowers/specs/2026-07-01-trajectory-conditioned-collapse.md. Data: Cor
+  experiment9_results.json, experiment10_results.json (scripts experiment9_trajectory_collapse.py,
+  experiment10_scaling.py).
+
+  **Interaction with [CONSULT].** Scope changes only at round boundaries, never inside a
+  round. Each round's shared context is fixed when the round starts, so a participant's
+  `[CONSULT]` during round N cannot see scope change mid-round. A `ConsultRequest`
+  carries only requester, target, question, system prompt and model: it does not carry
+  the session's shared context, so the consulted agent does not receive the selected scope
+  at all. The selection for round N+1 is made from round N's transcript, which includes
+  any consult replies whispered back during round N.
 
   ## How you work
 

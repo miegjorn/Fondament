@@ -946,6 +946,7 @@ cargo test --test address_tests
 | `GET` | `/health` | Returns `"ok"`. Liveness probe. |
 | `GET` | `/component-agents` | Lists all definitions with `kind: component-agent` as a JSON array of `{id, component}` objects. |
 | `GET` | `/resolve/*id` | Parses `*id` as a `CompositionAddress` and returns the fully resolved system prompt as plain text. Returns `400` on parse error, `404` if resolution fails or the prompt is empty. |
+| `GET` | `/raw/*id` | Raw YAML of one definition. `id`, `id@head` and (with no registry configured) `id@<anything>` are served from the local definitions tree. With a registry configured (`FONDAMENT_REGISTRY_URL`), `id@<version>` is looked up in the registry first (`latest` reads the `<id>/latest` pointer; otherwise the key is `<id>/<version>.yaml`); on a registry miss it falls back to the local tree **only if the tree definition's `version` satisfies the request**: `latest` always (it then means the version bundled in this server image), an exact version when equal, and a partial version (`1`, `1.2`) when the tree version starts with it at a dot boundary. Anything else, and unknown ids, are `404`. |
 
 ### Example
 

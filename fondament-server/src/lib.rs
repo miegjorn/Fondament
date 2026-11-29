@@ -202,27 +202,64 @@ async fn resolve_from_tree(s: &AppState, id: &str) -> Result<String, StatusCode>
     Ok(resolved.system_prompt)
 }
 
-/// Return the raw YAML of a definition. Supports @version suffix (from registry)
-/// or @head / no suffix (from local tree).
+/// Return the raw YAML of a definition.
+///
+/// Resolution order for `<id>@<version>` when a registry is configured:
+/// 1. the registry (a published version wins);
+/// 2. on a registry miss, the local tree (the definitions bundled in this image), but
+///    only if the tree definition's `version` satisfies the request, see
+///    [`tree_version_satisfies`]. A version that does not match is a 404, never a
+///    different version served under that name.
+///
+/// `@head`, no suffix, and any request when no registry is configured are served from
+/// the local tree as before.
 async fn get_raw_definition(
     State(s): State<AppState>,
     Path(id): Path<String>,
 ) -> Result<String, StatusCode> {
     let id = id.trim_start_matches('/').to_string();
+    let (lookup_id, version) = match id.split_once('@') {
+        Some((def_id, version)) => (def_id, Some(version)),
+        None => (id.as_str(), None),
+    };
 
-    if let Some((def_id, version)) = id.split_once('@') {
-        if let Some(registry) = &s.registry {
-            if version != "head" {
-                return registry.resolve_versioned(def_id, version).await
-                    .map_err(|_| StatusCode::NOT_FOUND);
-            }
+    // Only a non-head version with a registry configured is subject to version matching.
+    let versioned = match (version, &s.registry) {
+        (Some(version), Some(_)) if version != "head" => Some(version),
+        _ => None,
+    };
+
+    if let (Some(version), Some(registry)) = (versioned, &s.registry) {
+        match registry.resolve_versioned(lookup_id, version).await {
+            Ok(yaml) => return Ok(yaml),
+            Err(e) => tracing::debug!(
+                "registry miss for {lookup_id}@{version} ({e}); trying the local tree"
+            ),
         }
     }
 
-    let lookup_id = id.split('@').next().unwrap_or(&id);
-    match s.tree.all().find(|d| d.id == lookup_id) {
-        Some(d) => serde_yaml::to_string(d).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR),
-        None => Err(StatusCode::NOT_FOUND),
+    let def = s.tree.all().find(|d| d.id == lookup_id).ok_or(StatusCode::NOT_FOUND)?;
+    if let Some(version) = versioned {
+        if !tree_version_satisfies(def.version.as_deref(), version) {
+            return Err(StatusCode::NOT_FOUND);
+        }
+    }
+    serde_yaml::to_string(def).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+/// Does the local tree's definition version satisfy the requested `@version`?
+/// - `latest` (or empty): always: it means the version bundled in this image.
+/// - exact (`1.2.0`): the versions are equal.
+/// - partial (`1`, `1.2`): the tree version starts with it at a dot boundary
+///   (`1` matches `1.2.0`; `1.2` matches `1.2.3`; `1.2` does not match `1.20.0`).
+///   The registry has no prefix lookup, so partials are answered from the tree only.
+fn tree_version_satisfies(tree_version: Option<&str>, requested: &str) -> bool {
+    if requested.is_empty() || requested == "latest" {
+        return true;
+    }
+    match tree_version {
+        Some(v) => v == requested || v.starts_with(&format!("{requested}.")),
+        None => false,
     }
 }
 
@@ -249,4 +286,32 @@ async fn get_raw_file(
     }
 
     tokio::fs::read_to_string(&canonical_target).await.map_err(|_| StatusCode::NOT_FOUND)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::tree_version_satisfies as sat;
+
+    #[test]
+    fn latest_and_empty_always_match_even_without_a_tree_version() {
+        assert!(sat(Some("1.2.0"), "latest"));
+        assert!(sat(None, "latest"));
+        assert!(sat(None, ""));
+    }
+
+    #[test]
+    fn exact_requires_equality() {
+        assert!(sat(Some("1.2.0"), "1.2.0"));
+        assert!(!sat(Some("1.2.0"), "1.2.1"));
+        assert!(!sat(None, "1.2.0"));
+    }
+
+    #[test]
+    fn partial_matches_only_at_a_dot_boundary() {
+        assert!(sat(Some("1.2.0"), "1"));
+        assert!(sat(Some("1.2.3"), "1.2"));
+        assert!(!sat(Some("1.20.0"), "1.2"));
+        assert!(!sat(Some("10.0.0"), "1"));
+        assert!(!sat(Some("2.0.0"), "1"));
+    }
 }

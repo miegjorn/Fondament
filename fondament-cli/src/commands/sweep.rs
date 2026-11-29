@@ -1,6 +1,6 @@
 use anyhow::anyhow;
 use fondament_core::lint::summary::{build_tree_summary, SummaryOptions};
-use fondament_core::lint::sweep::{run_sweep, SweepError, SweepReport};
+use fondament_core::lint::sweep::{run_sweep_with_usage, SweepError, SweepReport};
 
 /// Exit code used when a tree-wide sweep is requested without `ANTHROPIC_API_KEY`.
 /// Distinct from 1 (findings / runtime failure) so callers can tell the two apart.
@@ -67,8 +67,8 @@ async fn run_tree(defs: &std::path::Path, path_filter: Option<&str>, opts: &Opts
         );
     }
 
-    let report = match run_sweep(&summary.text).await {
-        Ok(report) => report,
+    let outcome = match run_sweep_with_usage(&summary.text).await {
+        Ok(outcome) => outcome,
         Err(SweepError::MissingApiKey) => {
             eprintln!("error: ANTHROPIC_API_KEY is not set");
             std::process::exit(EXIT_MISSING_KEY);
@@ -76,10 +76,15 @@ async fn run_tree(defs: &std::path::Path, path_filter: Option<&str>, opts: &Opts
         Err(e) => return Err(anyhow!("tree-wide sweep failed: {e}")),
     };
 
+    let report = outcome.report;
     if opts.json {
         println!("{}", serde_json::to_string_pretty(&report)?);
     } else {
         print!("{}", format_report(&report));
+    }
+    // stderr, so `--json` stdout stays pure JSON.
+    if let Some(usage) = outcome.usage {
+        eprintln!("tokens: {} in, {} out", usage.input_tokens, usage.output_tokens);
     }
 
     let high = high_severity_count(&report);

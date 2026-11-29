@@ -47,6 +47,21 @@ pub struct ConvergenceOpportunity {
     pub suggestion: String,
 }
 
+/// Token usage reported by the API for one sweep request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SweepUsage {
+    pub input_tokens: u64,
+    pub output_tokens: u64,
+}
+
+/// A sweep report together with the usage the API reported for producing it
+/// (`None` when the response carried no usable `usage` object).
+#[derive(Debug, PartialEq)]
+pub struct SweepOutcome {
+    pub report: SweepReport,
+    pub usage: Option<SweepUsage>,
+}
+
 #[derive(Debug, Error)]
 pub enum SweepError {
     #[error("ANTHROPIC_API_KEY is not set")]
@@ -74,6 +89,11 @@ pub enum SweepError {
 /// Reads `ANTHROPIC_API_KEY` from the environment. `FONDAMENT_SWEEP_MODEL`
 /// overrides the default model and `ANTHROPIC_BASE_URL` the endpoint.
 pub async fn run_sweep(tree_summary: &str) -> Result<SweepReport, SweepError> {
+    run_sweep_with_usage(tree_summary).await.map(|outcome| outcome.report)
+}
+
+/// Like [`run_sweep`], but also returns the token usage the API reported.
+pub async fn run_sweep_with_usage(tree_summary: &str) -> Result<SweepOutcome, SweepError> {
     let key = std::env::var("ANTHROPIC_API_KEY")
         .ok()
         .filter(|k| !k.is_empty())
@@ -89,7 +109,7 @@ async fn sweep_with(
     model: &str,
     tree_summary: &str,
     backoff: Duration,
-) -> Result<SweepReport, SweepError> {
+) -> Result<SweepOutcome, SweepError> {
     let client = reqwest::Client::builder().timeout(REQUEST_TIMEOUT).build()?;
     let body = request_body(model, tree_summary);
     let url = format!("{}/v1/messages", base_url.trim_end_matches('/'));
@@ -200,7 +220,15 @@ fn request_body(model: &str, tree_summary: &str) -> Value {
     })
 }
 
-fn parse_response(json: &Value) -> Result<SweepReport, SweepError> {
+fn parse_usage(json: &Value) -> Option<SweepUsage> {
+    let usage = json.get("usage")?;
+    Some(SweepUsage {
+        input_tokens: usage.get("input_tokens")?.as_u64()?,
+        output_tokens: usage.get("output_tokens")?.as_u64()?,
+    })
+}
+
+fn parse_response(json: &Value) -> Result<SweepOutcome, SweepError> {
     match json["stop_reason"].as_str() {
         Some("refusal") => return Err(SweepError::Refused),
         Some("max_tokens") => return Err(SweepError::Truncated),
@@ -211,7 +239,8 @@ fn parse_response(json: &Value) -> Result<SweepReport, SweepError> {
         .and_then(|blocks| blocks.iter().find(|b| b["type"].as_str() == Some("text")))
         .and_then(|b| b["text"].as_str())
         .ok_or(SweepError::EmptyResponse)?;
-    Ok(serde_json::from_str(text.trim())?)
+    let report = serde_json::from_str(text.trim())?;
+    Ok(SweepOutcome { report, usage: parse_usage(json) })
 }
 
 #[cfg(test)]
@@ -229,7 +258,7 @@ mod tests {
         let text = r#"{"conflicts":[{"id":"c1","severity":"high","kind":"access_control",
             "description":"d","layers":["org","role"],"resolution":"requires_human"}],
             "convergence":[{"id":"v1","description":"d","suggestion":"s"}]}"#;
-        let report = parse_response(&serde_json::from_str(&ok_body(text)).unwrap()).unwrap();
+        let report = parse_response(&serde_json::from_str(&ok_body(text)).unwrap()).unwrap().report;
         assert_eq!(report.conflicts.len(), 1);
         assert_eq!(report.conflicts[0].layers, vec!["org", "role"]);
         assert_eq!(report.convergence[0].suggestion, "s");
@@ -238,7 +267,33 @@ mod tests {
     #[test]
     fn parses_empty_report() {
         let v: Value = serde_json::from_str(&ok_body(r#"{"conflicts":[],"convergence":[]}"#)).unwrap();
-        assert_eq!(parse_response(&v).unwrap(), SweepReport::default());
+        assert_eq!(parse_response(&v).unwrap().report, SweepReport::default());
+    }
+
+    fn body_with_usage(usage: Value) -> Value {
+        json!({
+            "stop_reason": "end_turn",
+            "content": [{"type": "text", "text": r#"{"conflicts":[],"convergence":[]}"#}],
+            "usage": usage
+        })
+    }
+
+    #[test]
+    fn parses_token_usage() {
+        let v = body_with_usage(json!({"input_tokens": 1243, "output_tokens": 3102}));
+        let outcome = parse_response(&v).unwrap();
+        assert_eq!(outcome.usage, Some(SweepUsage { input_tokens: 1243, output_tokens: 3102 }));
+        assert_eq!(outcome.report, SweepReport::default());
+    }
+
+    #[test]
+    fn absent_or_partial_usage_is_none_not_an_error() {
+        let no_usage: Value = serde_json::from_str(&ok_body(r#"{"conflicts":[],"convergence":[]}"#)).unwrap();
+        assert_eq!(parse_response(&no_usage).unwrap().usage, None);
+        let partial = body_with_usage(json!({"input_tokens": 5}));
+        assert_eq!(parse_response(&partial).unwrap().usage, None);
+        let wrong_type = body_with_usage(json!({"input_tokens": "5", "output_tokens": 7}));
+        assert_eq!(parse_response(&wrong_type).unwrap().usage, None);
     }
 
     #[test]
@@ -292,7 +347,7 @@ mod tests {
         ])
         .await;
         let r = sweep_with(&base, "k", "m", "t", Duration::from_millis(1)).await.unwrap();
-        assert_eq!(r.convergence.len(), 1);
+        assert_eq!(r.report.convergence.len(), 1);
     }
 
     #[tokio::test]

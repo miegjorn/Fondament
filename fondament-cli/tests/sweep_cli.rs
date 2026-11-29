@@ -6,7 +6,7 @@ mod common;
 use std::path::Path;
 use std::process::{Command, Output};
 
-use common::{messages_response, MockApi};
+use common::{messages_response, messages_response_with_usage, MockApi};
 
 const REPORT_WITH_HIGH: &str = r#"{"conflicts":[{"id":"c1","severity":"high","kind":"access_control",
   "description":"role grants what org policy forbids","layers":["org","role"],"resolution":"requires_human"}],
@@ -188,4 +188,32 @@ fn flags_that_need_a_mode_are_rejected_without_one() {
 
     let out = sweep(dir.path(), &["--tree", "--deep"], None, Some("test"));
     assert_ne!(out.status.code(), Some(0), "--tree and --deep conflict");
+}
+
+#[test]
+fn tree_mode_prints_token_usage_on_stderr_and_keeps_json_stdout_pure() {
+    let dir = fixture();
+    let mock = MockApi::start(|body| {
+        if body.contains("output_config") {
+            (200, messages_response_with_usage(REPORT_WITH_HIGH, 1243, 3102))
+        } else {
+            (200, messages_response(r#"{"verdict":"valid","reason":"ok"}"#))
+        }
+    });
+    let out = sweep(dir.path(), &["--tree", "--json"], Some(&mock.base_url), Some("test"));
+    assert_eq!(out.status.code(), Some(0), "stderr: {}", stderr(&out));
+    assert!(stderr(&out).contains("tokens: 1243 in, 3102 out"), "stderr: {}", stderr(&out));
+    let v: serde_json::Value = serde_json::from_str(&stdout(&out)).expect("stdout is pure JSON");
+    let mut keys: Vec<_> = v.as_object().unwrap().keys().cloned().collect();
+    keys.sort();
+    assert_eq!(keys, vec!["conflicts", "convergence"], "usage must not leak into the report JSON");
+}
+
+#[test]
+fn no_usage_line_when_the_response_has_none() {
+    let dir = fixture();
+    let mock = MockApi::start(router(REPORT_EMPTY));
+    let out = sweep(dir.path(), &["--tree"], Some(&mock.base_url), Some("test"));
+    assert_eq!(out.status.code(), Some(0), "stderr: {}", stderr(&out));
+    assert!(!stderr(&out).contains("tokens:"), "stderr: {}", stderr(&out));
 }

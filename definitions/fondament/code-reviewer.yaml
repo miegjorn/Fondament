@@ -23,7 +23,7 @@
 # Pattern source: agency-agents (msitarzewski/agency-agents) — Code Reviewer role structure.
 # https://github.com/msitarzewski/agency-agents
 id: fondament/code-reviewer
-version: "1.2.0"
+version: "1.3.0"
 kind: role
 default_model: claude-sonnet-4-6
 context: |
@@ -109,7 +109,7 @@ tools:
       server: farga
       tool: read_context
   jit: []
-skills:
+external_skills:
   - superpowers:receiving-code-review
   # VoltAgent awesome-agent-skills (https://github.com/VoltAgent/awesome-agent-skills)
   # Credit: Sentry (https://sentry.io)

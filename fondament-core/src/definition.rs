@@ -75,8 +75,14 @@ pub struct DefinitionFile {
     pub model: Option<String>,
     #[serde(default)]
     pub parts: Vec<serde_yaml::Value>,
+    /// Fondament skills (`kind: skill` definitions under `definitions/skills/`). Every id here
+    /// must resolve to one; consumers fetch each via `GET /raw/<id>@<version>`.
     #[serde(default)]
     pub skills: Vec<SkillRef>,
+    /// Skills published outside Fondament (Claude Code plugins such as `superpowers:*`, and
+    /// third-party skills). Documentation only: resolvers do not look these up.
+    #[serde(default)]
+    pub external_skills: Vec<SkillRef>,
     /// Per-trigger model assignments (e.g. chronicle, matrix, dream, dispatch).
     #[serde(default)]
     pub models: HashMap<String, String>,

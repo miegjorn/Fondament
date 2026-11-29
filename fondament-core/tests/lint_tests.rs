@@ -218,3 +218,100 @@ tools:
     let results = run_fast(&tree);
     assert!(!results.iter().any(|r| matches!(r, LintResult::Fail { rule, .. } if rule == "valid-model-id")));
 }
+
+// ── skills / external_skills (#67) ───────────────────────────────────────────
+
+fn skill_def(id: &str) -> String {
+    format!("id: {id}\nkind: skill\nrules:\n  prompt_constraint: \"x\"\n")
+}
+
+fn failures<'a>(results: &'a [LintResult], rule: &str) -> Vec<&'a LintResult> {
+    results
+        .iter()
+        .filter(|r| matches!(r, LintResult::Fail { rule: r2, .. } if r2 == rule))
+        .collect()
+}
+
+#[test]
+fn skills_entry_that_resolves_to_a_skill_definition_passes() {
+    let dir = TempDir::new().unwrap();
+    write_def(&dir, "skills/caissa/real.yaml", &skill_def("caissa/real"));
+    write_def(&dir, "roles/r.yaml", "id: fondament/r\nkind: role\ncontext: \"x\"\nskills:\n  - id: caissa/real\n    version: latest\n  - caissa/real\n");
+    let tree = DefinitionTree::load(dir.path()).unwrap();
+    assert!(failures(&run_fast(&tree), "skills-resolve").is_empty());
+}
+
+#[test]
+fn skills_entry_without_a_definition_fails_and_points_at_external_skills() {
+    let dir = TempDir::new().unwrap();
+    write_def(&dir, "roles/r.yaml", "id: fondament/r\nkind: role\ncontext: \"x\"\nskills:\n  - id: superpowers:brainstorming\n    version: latest\n");
+    let tree = DefinitionTree::load(dir.path()).unwrap();
+    let results = run_fast(&tree);
+    let fails = failures(&results, "skills-resolve");
+    assert_eq!(fails.len(), 1);
+    match fails[0] {
+        LintResult::Fail { id, message, .. } => {
+            assert_eq!(id, "fondament/r");
+            assert!(message.contains("superpowers:brainstorming") && message.contains("external_skills"));
+        }
+        _ => unreachable!(),
+    }
+}
+
+#[test]
+fn skills_entry_resolving_to_a_non_skill_definition_fails() {
+    let dir = TempDir::new().unwrap();
+    write_def(&dir, "disciplines/d.yaml", "id: disciplines/d\nkind: discipline\ncontext: \"x\"\n");
+    write_def(&dir, "roles/r.yaml", "id: fondament/r\nkind: role\ncontext: \"x\"\nskills:\n  - disciplines/d\n");
+    let tree = DefinitionTree::load(dir.path()).unwrap();
+    assert_eq!(failures(&run_fast(&tree), "skills-resolve").len(), 1);
+}
+
+#[test]
+fn external_skills_are_not_checked_for_resolution() {
+    let dir = TempDir::new().unwrap();
+    write_def(&dir, "roles/r.yaml", "id: fondament/r\nkind: role\ncontext: \"x\"\nexternal_skills:\n  - id: superpowers:brainstorming\n    version: latest\n  - tdd-guide\n");
+    let tree = DefinitionTree::load(dir.path()).unwrap();
+    let results = run_fast(&tree);
+    assert!(failures(&results, "skills-resolve").is_empty());
+    assert!(failures(&results, "external-skills-not-fondament").is_empty());
+}
+
+#[test]
+fn external_skills_entry_naming_a_fondament_skill_fails() {
+    let dir = TempDir::new().unwrap();
+    write_def(&dir, "skills/caissa/real.yaml", &skill_def("caissa/real"));
+    write_def(&dir, "roles/r.yaml", "id: fondament/r\nkind: role\ncontext: \"x\"\nexternal_skills:\n  - caissa/real\n");
+    let tree = DefinitionTree::load(dir.path()).unwrap();
+    assert_eq!(failures(&run_fast(&tree), "external-skills-not-fondament").len(), 1);
+}
+
+#[test]
+fn external_skills_deserializes_and_defaults_to_empty() {
+    let dir = TempDir::new().unwrap();
+    write_def(&dir, "roles/a.yaml", "id: fondament/a\nkind: role\ncontext: \"x\"\nexternal_skills:\n  - id: x:y\n    version: latest\n  - z\n");
+    write_def(&dir, "roles/b.yaml", "id: fondament/b\nkind: role\ncontext: \"x\"\n");
+    let tree = DefinitionTree::load(dir.path()).unwrap();
+    let a = tree.get("fondament/a").unwrap();
+    assert_eq!(a.external_skills.iter().map(|s| s.id()).collect::<Vec<_>>(), vec!["x:y", "z"]);
+    assert!(a.skills.is_empty());
+    assert!(tree.get("fondament/b").unwrap().external_skills.is_empty());
+}
+
+#[test]
+fn the_real_definitions_tree_has_no_unresolvable_skills() {
+    // Guards the class of bug in #67: a role listing an id that Caissa would 404 on.
+    let defs = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../definitions");
+    let tree = DefinitionTree::load(&defs).unwrap();
+    let results = run_fast(&tree);
+    let bad: Vec<String> = results
+        .iter()
+        .filter_map(|r| match r {
+            LintResult::Fail { id, rule, message } if rule == "skills-resolve" || rule == "external-skills-not-fondament" => {
+                Some(format!("{id}: {message}"))
+            }
+            _ => None,
+        })
+        .collect();
+    assert!(bad.is_empty(), "unresolvable skills in definitions/:\n{}", bad.join("\n"));
+}

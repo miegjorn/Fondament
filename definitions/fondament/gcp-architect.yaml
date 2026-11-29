@@ -25,7 +25,7 @@
 # role structure informed IAM and blast-radius sections.
 # https://github.com/msitarzewski/agency-agents
 id: fondament/gcp-architect
-version: "1.0.0"
+version: "1.1.0"
 kind: role
 extends: [fondament/cloud-architect]
 default_model: claude-opus-4-8
@@ -127,7 +127,7 @@ context: |
 tools:
   always_on: []
   jit: []
-skills:
+external_skills:
   # alirezarezvani/claude-skills — install: claude install engineering-skills
   - id: gcp-cloud-architect
     version: latest

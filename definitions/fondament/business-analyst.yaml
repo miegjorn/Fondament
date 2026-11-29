@@ -34,7 +34,7 @@
 # surfacing sections.
 # https://github.com/msitarzewski/agency-agents
 id: fondament/business-analyst
-version: "1.1.0"
+version: "1.2.0"
 kind: role
 default_model: claude-sonnet-4-6
 context: |
@@ -127,7 +127,7 @@ tools:
       server: farga
       tool: update_component_todo
   jit: []
-skills:
+external_skills:
   - superpowers:brainstorming
   - superpowers:writing-plans
   - superpowers:verification-before-completion

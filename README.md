@@ -137,18 +137,22 @@ tools:
       handler: <fn-name>          # for native
   jit:                            # available on demand, not loaded by default
     - ...
-skills:                           # optional — flat list of skill names (e.g. Superpowers
-  - <skill-id>                    # skills like "superpowers:brainstorming"). No always_on/jit
-  - ...                           # split, since skills don't carry tools' permission-gating distinction.
+skills:                           # optional — Fondament skills (kind: skill, under definitions/skills/).
+  - <skill-id>                    # Every id MUST resolve to one (the fast lint enforces it): consumers
+  - ...                           # fetch each via GET /raw/<id>@<version>. No always_on/jit split.
+external_skills:                  # optional — skills published OUTSIDE Fondament (Claude Code plugins
+  - <skill-id>                    # such as "superpowers:brainstorming", third-party skills). Documentation
+  - ...                           # only: resolvers never look these up, so they cannot 404.
 stance: <stance-id>               # roles only — default stance
 cognitive_load: low | medium | high  # roles only — narrative hint for model selection
 modifier: true                    # disciplines only — marks a modifier discipline (see below)
 ```
 
-The `DefinitionFile` struct mirrors most of this schema, but **not `skills`** — that field
-exists on several role YAML files (e.g. `developer.yaml`, `guilhem.yaml`) and is parsed
-silently as an unknown field today (serde's default behavior, not an error). Nothing in
-`fondament-core` resolves or exposes it yet:
+The `DefinitionFile` struct mirrors this schema, including `skills` and `external_skills`
+(each a list of bare ids or `{id, version}` entries). Nothing in `fondament-core` *resolves*
+either list; the only lint on them is that every `skills:` id names a `kind: skill` definition
+and no `external_skills:` id does (rules `skills-resolve` and `external-skills-not-fondament`).
+Caissa's `resolve_skill_constraints` fetches each `skills:` id from `/raw/<id>@latest`:
 
 ```rust
 pub struct DefinitionFile {
@@ -158,7 +162,8 @@ pub struct DefinitionFile {
     pub default_model: Option<ModelId>,
     pub context: Option<String>,
     pub tools: ToolSet,
-    // skills: NOT a field here yet — see note above.
+    pub skills: Vec<SkillRef>,          // Fondament skills; must resolve
+    pub external_skills: Vec<SkillRef>, // plugin / third-party skills; never resolved
     pub stance: Option<String>,
     pub cognitive_load: Option<String>,
     pub modifier: bool,        // default false; true for disciplines that modify assembly behaviour
@@ -279,12 +284,12 @@ context: |
 tools:
   always_on: []
   jit: []
-skills:
+external_skills:
   - superpowers:systematic-debugging
   - superpowers:receiving-code-review
 ```
 
-`default_model` on a role overrides the discipline baseline — higher cognitive load warrants a more capable model. `skills` (seen here, and on the `fondament/*` facet roles dispatched by Caissa — `developer`, `infra-engineer`, `qa-engineer`, `security-analyst`, `code-reviewer`, `business-analyst`, `cloud-architect`, `aws-architect`, `azure-architect`, `gcp-architect`, `technical-writer`, `librarian`, `app-architect`, `data-architect`, `guilhem`) is currently role-only by convention, not by schema enforcement — nothing rejects it on a discipline, practice, or stance file, but no consumer reads it from those kinds today either.
+`default_model` on a role overrides the discipline baseline — higher cognitive load warrants a more capable model. `skills` / `external_skills` (the latter seen here, and both on the `fondament/*` facet roles dispatched by Caissa — `developer`, `infra-engineer`, `qa-engineer`, `security-analyst`, `code-reviewer`, `business-analyst`, `cloud-architect`, `aws-architect`, `azure-architect`, `gcp-architect`, `technical-writer`, `librarian`, `app-architect`, `data-architect`, `guilhem`) is currently role-only by convention, not by schema enforcement — nothing rejects it on a discipline, practice, or stance file, but no consumer reads it from those kinds today either.
 
 #### Available fondament roles
 
@@ -487,7 +492,7 @@ pub struct ResolvedAgent {
 }
 ```
 
-`ResolvedAgent` has no `skills` field — a role's `skills:` YAML list (see Definition File
+`ResolvedAgent` has no `skills` field — a role's `skills:` / `external_skills:` YAML lists (see Definition File
 Schema above) is not part of resolution today. A consumer that wants a role's skills must
 read the persona YAML directly, the same workaround Caissa's dispatcher already uses for
 the `allowed_tools` it derives from `tools.always_on`.

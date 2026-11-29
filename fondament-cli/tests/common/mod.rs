@@ -76,3 +76,13 @@ fn read_request_body(stream: &mut TcpStream) -> String {
 pub fn messages_response(text: &str) -> String {
     serde_json::json!({"stop_reason": "end_turn", "content": [{"type": "text", "text": text}]}).to_string()
 }
+
+/// Like [`messages_response`], with a `usage` object.
+pub fn messages_response_with_usage(text: &str, input_tokens: u64, output_tokens: u64) -> String {
+    serde_json::json!({
+        "stop_reason": "end_turn",
+        "content": [{"type": "text", "text": text}],
+        "usage": {"input_tokens": input_tokens, "output_tokens": output_tokens}
+    })
+    .to_string()
+}

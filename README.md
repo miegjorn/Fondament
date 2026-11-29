@@ -810,6 +810,8 @@ Tree-wide sweep: 1 conflict(s), 1 convergence opportunity(ies)
 ~ v1 — two disciplines overlap → extract a shared one
 ```
 
+After the report, one line `tokens: <in> in, <out> out` is written to **stderr** with the usage the API reported (omitted if the response carries none), so `--json` stdout stays pure JSON. `lint::sweep::run_sweep_with_usage` exposes the same numbers to library callers.
+
 The tree-wide report is advisory and non-deterministic, so it is not meant to gate merges; run it on demand or on a schedule. Each run makes one API call (plus retries) on top of the per-definition calls when `--deep`.
 
 Exit codes: `0` success (including findings), `1` failure (API error, refusal, truncated or unparseable response, `--fail-on` tripped, `invalid` verdict), `2` the tree-wide modes were requested without `ANTHROPIC_API_KEY` (no request is made; `XAI_API_KEY` does not substitute for it here). `FONDAMENT_SWEEP_MODEL` overrides the tree-wide model. `ANTHROPIC_BASE_URL` redirects both the tree-wide call and the per-definition check, which is how the CLI tests run against a local mock.

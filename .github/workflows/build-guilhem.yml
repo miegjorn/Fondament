@@ -115,24 +115,33 @@ jobs:
           docker push "ghcr.io/miegjorn/caissa-sandbox:guilhem-sha-${SHORT_SHA}"
 
   update-caissa:
-
     runs-on: ubuntu-latest
     needs: build
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # REQUIRED (only the caller can set it): pins run one at a time and are never cancelled midway,
+    # so two merges within a minute cannot interleave their pushes (Caissa#163).
+    concurrency:
+      group: update-caissa-guilhem
+      cancel-in-progress: false
     steps:
+      # Caissa goes into ./caissa so its pin-image action is used from that checkout (no cross-repo
+      # action access setting needed); the push uses this checkout's credentials.
       - uses: actions/checkout@v4
         with:
           repository: miegjorn/Caissa
           token: ${{ secrets.MIEGJORN_CI_TOKEN }}
           ref: main
-      - uses: mikefarah/yq@v4
-      - name: Bump guilhem image tag
-        run: |
-          export TAG="guilhem-sha-${GITHUB_SHA:0:7}"
-          yq -i '.image = "ghcr.io/miegjorn/caissa-sandbox:" + env(TAG)' deploy/charts/guilhem/values.yaml
-          git config user.email "ci@miegjorn.dev"
-          git config user.name "Occitan CI"
-          git add deploy/charts/guilhem/values.yaml
-          git diff --staged --quiet && echo "no-op" || \
-            git commit -m "chore(guilhem): deploy guilhem-sha-${GITHUB_SHA:0:7}" && \
-            git pull --rebase origin main && git push
+          path: caissa
+      - uses: ./caissa/.github/actions/pin-image
+        with:
+          working-directory: caissa
+          values-file: deploy/charts/guilhem/values.yaml
+          values-path: image
+          commit-scope: guilhem
+          value-template: ghcr.io/miegjorn/caissa-sandbox:guilhem-sha-%s
+          # Caissa's own pipeline also writes this `image:` key (with a *Caissa* commit sha,
+          # e.g. guilhem-sha-9202462), which is not a commit of this repo, so the ordering guard
+          # cannot judge it. Without this the job would fail closed on that pin. It still orders
+          # against any pin that IS a Fondament commit. Remove once the two writers use
+          # different keys (Fondament#71).
+          allow-unknown-pin: "true"

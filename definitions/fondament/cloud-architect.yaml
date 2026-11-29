@@ -21,7 +21,7 @@
 # Software Architect role structures informed the scope split and reporting format here.
 # https://github.com/msitarzewski/agency-agents
 id: fondament/cloud-architect
-version: "1.0.0"
+version: "1.1.0"
 kind: role
 default_model: claude-opus-4-8
 context: |
@@ -107,7 +107,7 @@ tools:
       server: farga
       tool: update_component_todo
   jit: []
-skills:
+external_skills:
   - superpowers:brainstorming
   - superpowers:writing-plans
   - superpowers:verification-before-completion

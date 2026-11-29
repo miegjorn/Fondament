@@ -29,7 +29,7 @@
 # and Software Architect role structures informed the review format.
 # https://github.com/msitarzewski/agency-agents
 id: fondament/azure-architect
-version: "1.0.0"
+version: "1.1.0"
 kind: role
 extends: [fondament/cloud-architect]
 default_model: claude-opus-4-8
@@ -122,7 +122,7 @@ context: |
 tools:
   always_on: []
   jit: []
-skills:
+external_skills:
   # VoltAgent awesome-agent-skills (https://github.com/VoltAgent/awesome-agent-skills)
   - id: microsoft/cloud-solution-architect
     version: latest

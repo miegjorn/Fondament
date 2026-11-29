@@ -40,7 +40,7 @@
 # The agent-as-context axiom applied to itself: Farga is the context from which
 # this agent is grown, and this agent's domain is that same context.
 id: fondament/librarian
-version: "1.1.0"
+version: "1.2.0"
 kind: role
 default_model: claude-sonnet-4-6
 context: |
@@ -215,7 +215,7 @@ tools:
       server: nervi
       tool: nervi_subscribe
   jit: []
-skills:
+external_skills:
   - superpowers:verification-before-completion
   # alirezarezvani/claude-skills (https://github.com/alirezarezvani/claude-skills)
   # Install: claude install business-operations-skills

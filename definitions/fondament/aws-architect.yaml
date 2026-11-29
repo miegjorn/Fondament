@@ -19,7 +19,7 @@
 # Architect role structure informed the IAM and blast-radius weighting here.
 # https://github.com/msitarzewski/agency-agents
 id: fondament/aws-architect
-version: "1.1.0"
+version: "1.2.0"
 kind: role
 extends: [fondament/cloud-architect]
 default_model: claude-opus-4-8
@@ -97,7 +97,7 @@ context: |
 tools:
   always_on: []
   jit: []
-skills:
+external_skills:
   # alirezarezvani/claude-skills — install: claude install engineering-skills
   - id: aws-solution-architect
     version: latest
